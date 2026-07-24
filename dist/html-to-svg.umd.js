@@ -1,8 +1,8 @@
 (function (global, factory) {
-  typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory(require('opentype.js'), require('uid'), require('transformation-matrix'), require('gradient-parser')) :
-  typeof define === 'function' && define.amd ? define(['opentype.js', 'uid', 'transformation-matrix', 'gradient-parser'], factory) :
-  (global = global || self, global.HtmlToSvg = factory(global.opentype_js, global.uid, global.transformationMatrix, global.gradientParser));
-})(this, (function (opentype_js, uid, Transform, gradientParser) {
+  typeof exports === 'object' && typeof module !== 'undefined' ? module.exports = factory(require('uid'), require('opentype.js'), require('transformation-matrix'), require('gradient-parser')) :
+  typeof define === 'function' && define.amd ? define(['uid', 'opentype.js', 'transformation-matrix', 'gradient-parser'], factory) :
+  (global = global || self, global.HtmlToSvg = factory(global.uid, global.Opentype, global.transformationMatrix, global.gradientParser));
+})(this, (function (uid, Opentype, Transform, gradientParser) {
   function _interopNamespace(e) {
     if (e && e.__esModule) return e;
     var n = Object.create(null);
@@ -21,6 +21,7 @@
     return n;
   }
 
+  var Opentype__namespace = /*#__PURE__*/_interopNamespace(Opentype);
   var Transform__namespace = /*#__PURE__*/_interopNamespace(Transform);
 
   function _extends() {
@@ -580,6 +581,9 @@
     return fonts.find(matchFont(style));
   });
 
+  var _Opentype$parse, _Opentype$default;
+  var parseOpentypeFont = (_Opentype$parse = Opentype__namespace.parse) != null ? _Opentype$parse : (_Opentype$default = Opentype__namespace["default"]) == null ? void 0 : _Opentype$default.parse;
+
   function _catch$1(body, recover) {
     try {
       var result = body();
@@ -762,10 +766,16 @@
     return String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
   }
   function fontName(font, name) {
-    var _font$names, _values$en;
-    var values = (_font$names = font.names) == null ? void 0 : _font$names[name];
-    if (!values) return;
-    return (_values$en = values.en) != null ? _values$en : Object.values(values)[0];
+    var _direct$en;
+    var names = font.names;
+    var direct = names == null ? void 0 : names[name];
+    if (direct) return (_direct$en = direct.en) != null ? _direct$en : Object.values(direct)[0];
+    for (var _i = 0, _Object$values = Object.values(names != null ? names : {}); _i < _Object$values.length; _i++) {
+      var _values$en;
+      var platform = _Object$values[_i];
+      var values = platform == null ? void 0 : platform[name];
+      if (values) return (_values$en = values.en) != null ? _values$en : Object.values(values)[0];
+    }
   }
   function fontStyle(fontData, font) {
     var _fontData$style$toLow, _fontData$style, _font$tables$os2$fsSe, _font$tables$os, _font$tables$head$mac, _font$tables$head;
@@ -864,7 +874,7 @@
       var faceOffset = view.getUint32(SFNT_HEADER_SIZE + index * 4);
       try {
         var _firstFont;
-        var font = opentype_js.parse(extractCollectionFace(buffer, faceOffset));
+        var font = parseOpentypeFont(extractCollectionFace(buffer, faceOffset));
         (_firstFont = firstFont) != null ? _firstFont : firstFont = font;
         if (!postscriptName || fontName(font, 'postScriptName') === postscriptName) return font;
       } catch (error) {
@@ -878,7 +888,7 @@
   }
   function parseFont(buffer, postscriptName) {
     var view = new DataView(buffer);
-    return tag(view, 0) === COLLECTION_SIGNATURE ? parseCollection(buffer, postscriptName) : opentype_js.parse(buffer);
+    return tag(view, 0) === COLLECTION_SIGNATURE ? parseCollection(buffer, postscriptName) : parseOpentypeFont(buffer);
   }
   var loadLocalFonts = (function (fontData) {
     try {
@@ -2269,18 +2279,26 @@
       // Preload all fonts before resolving
       preload: function preload() {
         try {
-          var _temp2 = _forOf(fontFaces, function (font) {
+          var _exit;
+          var generation = fontGeneration;
+          return Promise.resolve(_forOf(fontFaces, function (font) {
             if (font.opentype) return;
-            return Promise.resolve(new Promise(function (resolve) {
-              opentype_js.load(font.url, function (error, font) {
-                if (error) throw error;
-                resolve(font);
+            return Promise.resolve(fetch(font.url)).then(function (response) {
+              if (!response.ok) {
+                throw new Error("Failed to load font '" + font.url + "': " + (response.status + " " + response.statusText));
+              }
+              return Promise.resolve(response.arrayBuffer()).then(function (_response$arrayBuffer) {
+                var opentype = parseOpentypeFont(_response$arrayBuffer);
+                if (generation !== fontGeneration) {
+                  _exit = 1;
+                  return;
+                }
+                font.opentype = opentype;
               });
-            })).then(function (_Promise) {
-              font.opentype = _Promise;
             });
-          });
-          return Promise.resolve(_temp2 && _temp2.then ? _temp2.then(function () {}) : void 0);
+          }, function () {
+            return _exit;
+          }));
         } catch (e) {
           return Promise.reject(e);
         }
@@ -2425,10 +2443,10 @@
                 viewBox: viewBox,
                 defs: defs
               }, options)).then(function (rendered) {
-                function _temp17() {
-                  function _temp15() {
+                function _temp16() {
+                  function _temp14() {
                     var _getTextFragments;
-                    function _temp13() {
+                    function _temp12() {
                       if (g.children.length) elementContext.appendChild(g);
                     }
                     // Render text nodes inside the element
@@ -2436,10 +2454,10 @@
                       "class": 'text'
                     });
                     var textFragments = (_getTextFragments = getTextFragments(element)) != null ? _getTextFragments : [];
-                    var _temp12 = _forOf(textFragments, function (_ref3) {
+                    var _temp11 = _forOf(textFragments, function (_ref3) {
                       var rect = _ref3.rect,
                         fragment = _ref3.fragment;
-                      var _temp11 = _catch(function () {
+                      var _temp10 = _catch(function () {
                         return Promise.resolve(renderers.text(fragment.textContent.trimEnd(), {
                           x: rect.x - viewBox.x,
                           y: rect.y - viewBox.y,
@@ -2447,15 +2465,15 @@
                           height: rect.height,
                           style: style
                         }, options)).then(function (text) {
-                          function _temp10() {
+                          function _temp9() {
                             if (text) g.appendChild(text);
                           }
-                          var _temp9 = function () {
+                          var _temp8 = function () {
                             if (transform) return Promise.resolve(transform(element, text)).then(function (_transform4) {
                               text = _transform4;
                             });
                           }();
-                          return _temp9 && _temp9.then ? _temp9.then(_temp10) : _temp10(_temp9);
+                          return _temp8 && _temp8.then ? _temp8.then(_temp9) : _temp9(_temp8);
                         });
                       }, function (error) {
                         // TODO[improve] error handling
@@ -2464,18 +2482,18 @@
                         }));
                         console.warn(error);
                       });
-                      if (_temp11 && _temp11.then) return _temp11.then(function () {});
+                      if (_temp10 && _temp10.then) return _temp10.then(function () {});
                     });
-                    return _temp12 && _temp12.then ? _temp12.then(_temp13) : _temp13(_temp12);
+                    return _temp11 && _temp11.then ? _temp11.then(_temp12) : _temp12(_temp11);
                   }
                   if (rendered) elementContext.appendChild(rendered);
-                  var _temp14 = function () {
+                  var _temp13 = function () {
                     if (decoration) {
                       var _findFont;
                       var font = (_findFont = findFont(fontFaces, style)) == null ? void 0 : _findFont.opentype;
-                      var _temp8 = function () {
+                      var _temp7 = function () {
                         if (font) {
-                          var _temp7 = function _temp7() {
+                          var _temp6 = function _temp6() {
                             if (_below) elementContext.appendChild(_below);
                             if (_above) {
                               foregroundDecorations.push({
@@ -2500,38 +2518,38 @@
                             decoration: decoration,
                             lines: ['line-through']
                           });
-                          var _temp6 = function () {
+                          var _temp5 = function () {
                             if (transform) {
-                              var _temp5 = function _temp5() {
-                                var _temp3 = function () {
+                              var _temp4 = function _temp4() {
+                                var _temp2 = function () {
                                   if (_above) return Promise.resolve(transform(element, _above)).then(function (_transform3) {
                                     _above = _transform3;
                                   });
                                 }();
-                                if (_temp3 && _temp3.then) return _temp3.then(function () {});
+                                if (_temp2 && _temp2.then) return _temp2.then(function () {});
                               };
-                              var _temp4 = function () {
+                              var _temp3 = function () {
                                 if (_below) return Promise.resolve(transform(element, _below)).then(function (_transform2) {
                                   _below = _transform2;
                                 });
                               }();
-                              return _temp4 && _temp4.then ? _temp4.then(_temp5) : _temp5(_temp4);
+                              return _temp3 && _temp3.then ? _temp3.then(_temp4) : _temp4(_temp3);
                             }
                           }();
-                          return _temp6 && _temp6.then ? _temp6.then(_temp7) : _temp7(_temp6);
+                          return _temp5 && _temp5.then ? _temp5.then(_temp6) : _temp6(_temp5);
                         }
                       }();
-                      if (_temp8 && _temp8.then) return _temp8.then(function () {});
+                      if (_temp7 && _temp7.then) return _temp7.then(function () {});
                     }
                   }();
-                  return _temp14 && _temp14.then ? _temp14.then(_temp15) : _temp15(_temp14);
+                  return _temp13 && _temp13.then ? _temp13.then(_temp14) : _temp14(_temp13);
                 }
-                var _temp16 = function () {
+                var _temp15 = function () {
                   if (transform) return Promise.resolve(transform(element, rendered)).then(function (_transform) {
                     rendered = _transform;
                   });
                 }();
-                return _temp16 && _temp16.then ? _temp16.then(_temp17) : _temp17(_temp16);
+                return _temp15 && _temp15.then ? _temp15.then(_temp16) : _temp16(_temp15);
               });
             } catch (e) {
               return Promise.reject(e);

@@ -1,7 +1,7 @@
-import { parse, load } from 'opentype.js';
 import { uid } from 'uid';
+import * as Opentype from 'opentype.js';
 import * as Transform from 'transformation-matrix';
-import { parse as parse$1 } from 'gradient-parser';
+import { parse } from 'gradient-parser';
 
 function _extends() {
   _extends = Object.assign ? Object.assign.bind() : function (target) {
@@ -379,6 +379,9 @@ const matchFont = style => ({
 };
 var findFont = ((fonts, style) => fonts.find(matchFont(style)));
 
+var _Opentype$parse, _Opentype$default;
+const parseOpentypeFont = (_Opentype$parse = Opentype.parse) != null ? _Opentype$parse : (_Opentype$default = Opentype.default) == null ? void 0 : _Opentype$default.parse;
+
 const COLLECTION_SIGNATURE = 'ttcf';
 const COLLECTION_FACE_LIMIT = 4096;
 const FONT_SIZE_LIMIT = 128 * 1024 * 1024;
@@ -394,10 +397,15 @@ function tag(view, offset) {
   return String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
 }
 function fontName(font, name) {
-  var _font$names, _values$en;
-  const values = (_font$names = font.names) == null ? void 0 : _font$names[name];
-  if (!values) return;
-  return (_values$en = values.en) != null ? _values$en : Object.values(values)[0];
+  var _direct$en;
+  const names = font.names;
+  const direct = names == null ? void 0 : names[name];
+  if (direct) return (_direct$en = direct.en) != null ? _direct$en : Object.values(direct)[0];
+  for (const platform of Object.values(names != null ? names : {})) {
+    var _values$en;
+    const values = platform == null ? void 0 : platform[name];
+    if (values) return (_values$en = values.en) != null ? _values$en : Object.values(values)[0];
+  }
 }
 function fontStyle(fontData, font) {
   var _fontData$style$toLow, _fontData$style, _font$tables$os2$fsSe, _font$tables$os, _font$tables$head$mac, _font$tables$head;
@@ -494,7 +502,7 @@ function parseCollection(buffer, postscriptName) {
     const faceOffset = view.getUint32(SFNT_HEADER_SIZE + index * 4);
     try {
       var _firstFont;
-      const font = parse(extractCollectionFace(buffer, faceOffset));
+      const font = parseOpentypeFont(extractCollectionFace(buffer, faceOffset));
       (_firstFont = firstFont) != null ? _firstFont : firstFont = font;
       if (!postscriptName || fontName(font, 'postScriptName') === postscriptName) return font;
     } catch (error) {
@@ -508,7 +516,7 @@ function parseCollection(buffer, postscriptName) {
 }
 function parseFont(buffer, postscriptName) {
   const view = new DataView(buffer);
-  return tag(view, 0) === COLLECTION_SIGNATURE ? parseCollection(buffer, postscriptName) : parse(buffer);
+  return tag(view, 0) === COLLECTION_SIGNATURE ? parseCollection(buffer, postscriptName) : parseOpentypeFont(buffer);
 }
 async function loadLocalFonts (fontData) {
   const loaded = [];
@@ -723,7 +731,7 @@ var DivRenderer = (({
         colorStops,
         orientation,
         type
-      } = (_parseGradient$ = (_parseGradient = parse$1(backgroundImage)) == null ? void 0 : _parseGradient[0]) != null ? _parseGradient$ : {};
+      } = (_parseGradient$ = (_parseGradient = parse(backgroundImage)) == null ? void 0 : _parseGradient[0]) != null ? _parseGradient$ : {};
 
       // TODO handle repeating gradients type, SEE https://github.com/rafaelcaricio/gradient-parser?tab=readme-ov-file#ast
       const gradient = $(kebabToCamel(type), {
@@ -1299,14 +1307,16 @@ function index ({
     },
     // Preload all fonts before resolving
     preload: async function () {
+      const generation = fontGeneration;
       for (const font of fontFaces) {
         if (font.opentype) continue;
-        font.opentype = await new Promise(resolve => {
-          load(font.url, (error, font) => {
-            if (error) throw error;
-            resolve(font);
-          });
-        });
+        const response = await fetch(font.url);
+        if (!response.ok) {
+          throw new Error(`Failed to load font '${font.url}': ` + `${response.status} ${response.statusText}`);
+        }
+        const opentype = parseOpentypeFont(await response.arrayBuffer());
+        if (generation !== fontGeneration) return;
+        font.opentype = opentype;
       }
     },
     // Clear cache and delete all resources
