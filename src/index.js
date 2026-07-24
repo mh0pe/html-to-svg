@@ -1,4 +1,3 @@
-import { load as loadOpentypeFont } from 'opentype.js'
 import { uid } from 'uid'
 
 import walk from './utils/dom-walk'
@@ -10,6 +9,7 @@ import renderTextDecoration from './utils/dom-render-text-decoration'
 import getFontBaseline from './utils/font-baseline'
 import findFont from './utils/font-match'
 import loadLocalFonts from './utils/local-fonts'
+import parseOpentypeFont from './utils/opentype-parse'
 import parseTransform from './utils/parse-transform'
 import lastOf from './utils/array-last'
 
@@ -124,14 +124,20 @@ export default function ({
 
     // Preload all fonts before resolving
     preload: async function () {
+      const generation = fontGeneration
+
       for (const font of fontFaces) {
         if (font.opentype) continue
-        font.opentype = await new Promise(resolve => {
-          loadOpentypeFont(font.url, (error, font) => {
-            if (error) throw error
-            resolve(font)
-          })
-        })
+        const response = await fetch(font.url)
+        if (!response.ok) {
+          throw new Error(
+            `Failed to load font '${font.url}': ` +
+            `${response.status} ${response.statusText}`
+          )
+        }
+        const opentype = parseOpentypeFont(await response.arrayBuffer())
+        if (generation !== fontGeneration) return
+        font.opentype = opentype
       }
     },
 

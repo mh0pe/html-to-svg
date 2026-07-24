@@ -36,7 +36,7 @@
   },
   "dependencies": {
     "gradient-parser": "^1.0.2",
-    "opentype.js": "1.3.4",
+    "opentype.js": "github:mh0pe/opentype.js#agent/gsub-lookup-6-format-2-package",
     "transformation-matrix": "^3.0.0",
     "uid": "^2.0.2"
   },

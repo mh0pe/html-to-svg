@@ -1,4 +1,4 @@
-import { parse as parseOpentypeFont } from 'opentype.js'
+import parseOpentypeFont from './opentype-parse'
 
 const COLLECTION_SIGNATURE = 'ttcf'
 const COLLECTION_FACE_LIMIT = 4096
@@ -29,9 +29,14 @@ function tag (view, offset) {
 }
 
 function fontName (font, name) {
-  const values = font.names?.[name]
-  if (!values) return
-  return values.en ?? Object.values(values)[0]
+  const names = font.names
+  const direct = names?.[name]
+  if (direct) return direct.en ?? Object.values(direct)[0]
+
+  for (const platform of Object.values(names ?? {})) {
+    const values = platform?.[name]
+    if (values) return values.en ?? Object.values(values)[0]
+  }
 }
 
 function fontStyle (fontData, font) {
