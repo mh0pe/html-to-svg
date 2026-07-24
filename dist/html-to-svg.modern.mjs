@@ -1,7 +1,22 @@
-import { load } from 'opentype.js';
+import { parse, load } from 'opentype.js';
 import { uid } from 'uid';
 import * as Transform from 'transformation-matrix';
-import { parse } from 'gradient-parser';
+import { parse as parse$1 } from 'gradient-parser';
+
+function _extends() {
+  _extends = Object.assign ? Object.assign.bind() : function (target) {
+    for (var i = 1; i < arguments.length; i++) {
+      var source = arguments[i];
+      for (var key in source) {
+        if (Object.prototype.hasOwnProperty.call(source, key)) {
+          target[key] = source[key];
+        }
+      }
+    }
+    return target;
+  };
+  return _extends.apply(this, arguments);
+}
 
 async function walk(element, callback, {
   sort = () => 1
@@ -65,33 +80,136 @@ function getTextFragments (element) {
   return fragments;
 }
 
-function parseTransform (value) {
-  if (!value || value === 'none' || value === '') return null;
-  const matrix = Transform.fromString(value);
-  const {
-    translate,
-    scale,
-    rotation
-  } = Transform.decomposeTSR(matrix);
+const DECORATION_LINES = new Set(['underline', 'overline', 'line-through']);
+function getTextDecoration (style) {
+  if (style.getPropertyValue('display') === 'contents') return;
+  const lines = style.getPropertyValue('text-decoration-line').split(/\s+/).filter(line => DECORATION_LINES.has(line));
+  if (!lines.length) return;
   return {
-    raw: value,
-    translate,
-    scale,
-    rotation,
-    toSVGTransform: ({
-      x: _x = 0,
-      y: _y = 0,
-      origin: _origin = [0, 0]
-    } = {}) => {
-      var _translate$tx, _translate$ty, _scale$sx, _ref, _scale$sy, _rotation$angle;
-      const cx = _x + _origin[0];
-      const cy = _y + _origin[1];
-      return Transform.toString(Transform.compose(Transform.translate((_translate$tx = translate == null ? void 0 : translate.tx) != null ? _translate$tx : 0, (_translate$ty = translate == null ? void 0 : translate.ty) != null ? _translate$ty : 0), Transform.scale((_scale$sx = scale == null ? void 0 : scale.sx) != null ? _scale$sx : 1, (_ref = (_scale$sy = scale == null ? void 0 : scale.sy) != null ? _scale$sy : scale == null ? void 0 : scale.sx) != null ? _ref : 1, cx, cy), Transform.rotate((_rotation$angle = rotation == null ? void 0 : rotation.angle) != null ? _rotation$angle : 0, cx, cy)));
-    }
+    lines,
+    color: style.getPropertyValue('text-decoration-color'),
+    style: style.getPropertyValue('text-decoration-style'),
+    thickness: style.getPropertyValue('text-decoration-thickness'),
+    underlineOffset: style.getPropertyValue('text-underline-offset')
   };
 }
 
-var lastOf = (arr => arr[arr.length - 1]);
+/* global document, window */
+
+const ATOMIC_DISPLAYS = new Set(['inline-block', 'inline-flex', 'inline-grid', 'inline-table', 'inline flow-root']);
+const REPLACED_ELEMENTS = new Set(['CANVAS', 'IFRAME', 'IMG', 'SVG', 'VIDEO']);
+const toRect = rect => ({
+  x: rect.x,
+  y: rect.y,
+  width: rect.width,
+  height: rect.height,
+  right: rect.x + rect.width,
+  bottom: rect.y + rect.height
+});
+const overlapsVertically = (a, b) => Math.min(a.bottom, b.bottom) > Math.max(a.y, b.y);
+function mergeRects(rects, expectedHeight) {
+  const lines = [];
+  for (const rect of rects) {
+    let line = lines.find(candidate => candidate.some(other => overlapsVertically(rect, other)));
+    if (!line) {
+      line = [];
+      lines.push(line);
+    }
+    line.push(rect);
+  }
+  const merged = [];
+  for (const line of lines) {
+    const sorted = line.sort((a, b) => a.x - b.x);
+    let run = [];
+    let right = -Infinity;
+    const flush = () => {
+      if (!run.length) return;
+      const anchor = run.reduce((best, rect) => Math.abs(rect.height - expectedHeight) < Math.abs(best.height - expectedHeight) ? rect : best);
+      merged.push({
+        x: run[0].x,
+        y: anchor.y,
+        width: right - run[0].x,
+        height: anchor.height,
+        right,
+        bottom: anchor.bottom
+      });
+      run = [];
+      right = -Infinity;
+    };
+    for (const rect of sorted) {
+      if (run.length && rect.x > right + 1) flush();
+      run.push(rect);
+      right = Math.max(right, rect.right);
+    }
+    flush();
+  }
+  return merged;
+}
+function isAtomic(element, style) {
+  const display = style.getPropertyValue('display');
+  const position = style.getPropertyValue('position');
+  const float = style.getPropertyValue('float');
+  return ATOMIC_DISPLAYS.has(display) || REPLACED_ELEMENTS.has(element.tagName) || position === 'absolute' || position === 'fixed' || float && float !== 'none';
+}
+function getBlockers(element) {
+  if (!element.querySelectorAll) return [];
+  const blockers = [];
+  for (const child of element.querySelectorAll('*')) {
+    const style = window.getComputedStyle(child);
+    if (!isAtomic(child, style)) continue;
+    blockers.push(...Array.from(child.getClientRects(), toRect));
+  }
+  return blockers;
+}
+function subtractBlockers(rects, blockers) {
+  let result = rects;
+  for (const blocker of blockers) {
+    const next = [];
+    for (const rect of result) {
+      if (!overlapsVertically(rect, blocker)) {
+        next.push(rect);
+        continue;
+      }
+      const start = Math.max(rect.x, blocker.x);
+      const end = Math.min(rect.right, blocker.right);
+      if (start >= end) {
+        next.push(rect);
+        continue;
+      }
+      if (start > rect.x) {
+        next.push(_extends({}, rect, {
+          width: start - rect.x,
+          right: start
+        }));
+      }
+      if (end < rect.right) {
+        next.push(_extends({}, rect, {
+          x: end,
+          width: rect.right - end
+        }));
+      }
+    }
+    result = next;
+  }
+  return result;
+}
+function getTextDecorationRects (element, style, font, fontSize) {
+  const {
+    unitsPerEm,
+    tables
+  } = font;
+  const expectedHeight = (tables.hhea.ascender - tables.hhea.descender) / unitsPerEm * fontSize;
+  const display = style.getPropertyValue('display');
+  let rects;
+  if (display === 'inline') {
+    rects = Array.from(element.getClientRects(), toRect);
+  } else {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    rects = mergeRects(Array.from(range.getClientRects(), toRect).filter(rect => rect.width && rect.height), expectedHeight);
+  }
+  return subtractBlockers(rects, getBlockers(element));
+}
 
 function $ (name, props = {}, parent, children = []) {
   const NS = 'http://www.w3.org/2000/svg';
@@ -105,6 +223,354 @@ function $ (name, props = {}, parent, children = []) {
   for (const child of children != null ? children : []) element.appendChild(child);
   return element;
 }
+
+const round = value => Math.round(value * 1000) / 1000;
+function cssLength(value, fontSize, fallback) {
+  if (!value || value === 'auto' || value === 'from-font') return fallback;
+  const number = parseFloat(value);
+  if (isNaN(number)) return fallback;
+  if (value.endsWith('%')) return fontSize * number / 100;
+  return number;
+}
+function strokeProps$1(style, thickness) {
+  switch (style) {
+    case 'dotted':
+      return {
+        'stroke-dasharray': `0 ${round(thickness * 2)}`,
+        'stroke-linecap': 'round'
+      };
+    case 'dashed':
+      return {
+        'stroke-dasharray': `${round(thickness * 3)} ${round(thickness * 2)}`
+      };
+    default:
+      return {};
+  }
+}
+function renderWave(g, {
+  x,
+  y,
+  width,
+  thickness,
+  color,
+  fontSize
+}) {
+  const amplitude = Math.max(thickness, fontSize / 16);
+  const halfWave = amplitude * 2;
+  let cursor = x;
+  let direction = -1;
+  let path = `M ${round(x)} ${round(y)}`;
+  while (cursor < x + width) {
+    const end = Math.min(cursor + halfWave, x + width);
+    path += ` Q ${round((cursor + end) / 2)} ${round(y + direction * amplitude)} ${round(end)} ${round(y)}`;
+    cursor = end;
+    direction *= -1;
+  }
+  $('path', {
+    d: path,
+    fill: 'none',
+    stroke: color,
+    'stroke-width': thickness,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round'
+  }, g);
+}
+function renderLine(g, {
+  x,
+  y,
+  width,
+  thickness,
+  color,
+  style,
+  fontSize,
+  line
+}) {
+  if (style === 'wavy') {
+    renderWave(g, {
+      x,
+      y,
+      width,
+      thickness,
+      color,
+      fontSize
+    });
+    return;
+  }
+  const positions = style === 'double' ? line === 'underline' ? [y, y + thickness * 2] : line === 'overline' ? [y, y - thickness * 2] : [y - thickness, y + thickness] : [y];
+  for (const position of positions) {
+    $('line', _extends({
+      x1: x,
+      x2: x + width,
+      y1: position,
+      y2: position,
+      stroke: color,
+      'stroke-width': thickness
+    }, strokeProps$1(style, thickness)), g);
+  }
+}
+function renderTextDecoration ({
+  x,
+  width,
+  baseline,
+  fontSize,
+  font,
+  color,
+  decorations
+}) {
+  var _tables$post, _tables$os, _tables$hhea$ascender, _tables$hhea, _post$underlineThickn, _post$underlinePositi, _os2$yStrikeoutPositi;
+  if (!width || !(decorations != null && decorations.length)) return;
+  const {
+    unitsPerEm,
+    tables
+  } = font;
+  const post = (_tables$post = tables.post) != null ? _tables$post : {};
+  const os2 = (_tables$os = tables.os2) != null ? _tables$os : {};
+  const ascender = (_tables$hhea$ascender = (_tables$hhea = tables.hhea) == null ? void 0 : _tables$hhea.ascender) != null ? _tables$hhea$ascender : font.ascender;
+  const fontThickness = Math.max(0.5, Math.abs((_post$underlineThickn = post.underlineThickness) != null ? _post$underlineThickn : unitsPerEm / 16) / unitsPerEm * fontSize);
+  const underline = baseline - ((_post$underlinePositi = post.underlinePosition) != null ? _post$underlinePositi : -unitsPerEm / 10) / unitsPerEm * fontSize;
+  const overline = baseline - ascender / unitsPerEm * fontSize + fontThickness / 2;
+  const strikeThrough = baseline - ((_os2$yStrikeoutPositi = os2.yStrikeoutPosition) != null ? _os2$yStrikeoutPositi : unitsPerEm * 0.3) / unitsPerEm * fontSize;
+  const g = $('g', {
+    class: 'text-decoration'
+  });
+  for (const decoration of decorations) {
+    const thickness = Math.max(0.5, cssLength(decoration.thickness, fontSize, fontThickness));
+    const decorationColor = !decoration.color || decoration.color === 'currentcolor' ? color : decoration.color;
+    const decorationStyle = decoration.style || 'solid';
+    const underlineOffset = cssLength(decoration.underlineOffset, fontSize, 0);
+    for (const line of decoration.lines) {
+      const y = line === 'underline' ? underline + underlineOffset : line === 'overline' ? overline : line === 'line-through' ? strikeThrough : null;
+      if (y === null) continue;
+      renderLine(g, {
+        x,
+        y,
+        width,
+        thickness,
+        color: decorationColor,
+        style: decorationStyle,
+        fontSize,
+        line
+      });
+    }
+  }
+  return g.children.length ? g : undefined;
+}
+
+function getFontBaseline (font, fontSize, y) {
+  const {
+    unitsPerEm
+  } = font;
+  const {
+    ascender,
+    descender
+  } = font.tables.hhea;
+  const lineBox = (ascender - descender) / unitsPerEm;
+  const leading = fontSize * lineBox - Math.abs(descender / unitsPerEm) * fontSize;
+  return y + leading;
+}
+
+const matchFont = style => ({
+  family,
+  style: fontStyle = 'normal',
+  weight: _weight = '400'
+} = {}) => {
+  var _style$getPropertyVal, _style$getPropertyVal2, _style$getPropertyVal3;
+  return family === ((_style$getPropertyVal = style.getPropertyValue('font-family')) != null ? _style$getPropertyVal : '').replace(/['"]/g, '') && fontStyle === ((_style$getPropertyVal2 = style.getPropertyValue('font-style')) != null ? _style$getPropertyVal2 : 'normal') && _weight === ((_style$getPropertyVal3 = style.getPropertyValue('font-weight')) != null ? _style$getPropertyVal3 : '400');
+};
+var findFont = ((fonts, style) => fonts.find(matchFont(style)));
+
+const COLLECTION_SIGNATURE = 'ttcf';
+const COLLECTION_FACE_LIMIT = 4096;
+const FONT_SIZE_LIMIT = 128 * 1024 * 1024;
+const SFNT_HEADER_SIZE = 12;
+const TABLE_COUNT_LIMIT = 256;
+const TABLE_RECORD_SIZE = 16;
+const align4 = value => Math.ceil(value / 4) * 4;
+function assertRange(start, length, total, description) {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start < 0 || length < 0 || start + length > total) throw new Error(`Invalid ${description}`);
+}
+function tag(view, offset) {
+  assertRange(offset, 4, view.byteLength, 'font signature');
+  return String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
+}
+function fontName(font, name) {
+  var _font$names, _values$en;
+  const values = (_font$names = font.names) == null ? void 0 : _font$names[name];
+  if (!values) return;
+  return (_values$en = values.en) != null ? _values$en : Object.values(values)[0];
+}
+function fontStyle(fontData, font) {
+  var _fontData$style$toLow, _fontData$style, _font$tables$os2$fsSe, _font$tables$os, _font$tables$head$mac, _font$tables$head;
+  const name = (_fontData$style$toLow = (_fontData$style = fontData.style) == null ? void 0 : _fontData$style.toLowerCase()) != null ? _fontData$style$toLow : '';
+  if (name.includes('italic')) return 'italic';
+  if (name.includes('oblique')) return 'oblique';
+  const fsSelection = (_font$tables$os2$fsSe = (_font$tables$os = font.tables.os2) == null ? void 0 : _font$tables$os.fsSelection) != null ? _font$tables$os2$fsSe : 0;
+  const macStyle = (_font$tables$head$mac = (_font$tables$head = font.tables.head) == null ? void 0 : _font$tables$head.macStyle) != null ? _font$tables$head$mac : 0;
+  if (fsSelection & 512) return 'oblique';
+  return fsSelection & 1 || macStyle & 2 ? 'italic' : 'normal';
+}
+function fontWeight(fontData, font) {
+  var _font$tables$os2, _fontData$style2, _font$tables$head2;
+  const tableWeight = (_font$tables$os2 = font.tables.os2) == null ? void 0 : _font$tables$os2.usWeightClass;
+  if (tableWeight) return String(tableWeight);
+  const name = ((_fontData$style2 = fontData.style) != null ? _fontData$style2 : '').toLowerCase().replace(/[\s_-]/g, '');
+  const namedWeights = [['extralight', '200'], ['ultralight', '200'], ['semibold', '600'], ['demibold', '600'], ['extrabold', '800'], ['ultrabold', '800'], ['thin', '100'], ['light', '300'], ['medium', '500'], ['black', '900'], ['heavy', '900'], ['bold', '700']];
+  const named = namedWeights.find(([weight]) => name.includes(weight));
+  if (named) return named[1];
+  return ((_font$tables$head2 = font.tables.head) == null ? void 0 : _font$tables$head2.macStyle) & 1 ? '700' : '400';
+}
+function descriptor(fontData, font) {
+  var _ref, _fontData$family, _fontData$fullName, _fontData$postscriptN;
+  return {
+    family: (_ref = (_fontData$family = fontData.family) != null ? _fontData$family : fontName(font, 'preferredFamily')) != null ? _ref : fontName(font, 'fontFamily'),
+    fullName: (_fontData$fullName = fontData.fullName) != null ? _fontData$fullName : fontName(font, 'fullName'),
+    postscriptName: (_fontData$postscriptN = fontData.postscriptName) != null ? _fontData$postscriptN : fontName(font, 'postScriptName'),
+    style: fontStyle(fontData, font),
+    weight: fontWeight(fontData, font),
+    local: true,
+    opentype: font
+  };
+}
+function extractCollectionFace(buffer, faceOffset) {
+  const view = new DataView(buffer);
+  assertRange(faceOffset, SFNT_HEADER_SIZE, buffer.byteLength, 'font collection face');
+  const tableCount = view.getUint16(faceOffset + 4);
+  if (!tableCount || tableCount > TABLE_COUNT_LIMIT) {
+    throw new Error('Invalid font table count');
+  }
+  const directoryLength = SFNT_HEADER_SIZE + tableCount * TABLE_RECORD_SIZE;
+  assertRange(faceOffset, directoryLength, buffer.byteLength, 'font table directory');
+  const tables = [];
+  let outputLength = align4(directoryLength);
+  for (let index = 0; index < tableCount; index++) {
+    const recordOffset = faceOffset + SFNT_HEADER_SIZE + index * TABLE_RECORD_SIZE;
+    const tableOffset = view.getUint32(recordOffset + 8);
+    const tableLength = view.getUint32(recordOffset + 12);
+    assertRange(tableOffset, tableLength, buffer.byteLength, 'font table');
+    outputLength += align4(tableLength);
+    if (outputLength > FONT_SIZE_LIMIT) {
+      throw new Error('Font collection face is too large');
+    }
+    tables.push({
+      recordOffset,
+      tableOffset,
+      tableLength
+    });
+  }
+
+  // OpenType.js does not read collections. Rebuild this face as a temporary
+  // standalone SFNT, retaining table bytes and rewriting their file offsets.
+  const output = new ArrayBuffer(outputLength);
+  const outputBytes = new Uint8Array(output);
+  const outputView = new DataView(output);
+  outputBytes.set(new Uint8Array(buffer, faceOffset, SFNT_HEADER_SIZE), 0);
+  let outputTableOffset = align4(directoryLength);
+  for (let index = 0; index < tables.length; index++) {
+    const {
+      recordOffset,
+      tableOffset,
+      tableLength
+    } = tables[index];
+    const outputRecordOffset = SFNT_HEADER_SIZE + index * TABLE_RECORD_SIZE;
+    outputBytes.set(new Uint8Array(buffer, recordOffset, 8), outputRecordOffset);
+    outputView.setUint32(outputRecordOffset + 8, outputTableOffset);
+    outputView.setUint32(outputRecordOffset + 12, tableLength);
+    outputBytes.set(new Uint8Array(buffer, tableOffset, tableLength), outputTableOffset);
+    outputTableOffset += align4(tableLength);
+  }
+  return output;
+}
+function parseCollection(buffer, postscriptName) {
+  const view = new DataView(buffer);
+  assertRange(0, SFNT_HEADER_SIZE, buffer.byteLength, 'font collection header');
+  const faceCount = view.getUint32(8);
+  if (!faceCount || faceCount > COLLECTION_FACE_LIMIT) {
+    throw new Error('Invalid font collection face count');
+  }
+  assertRange(SFNT_HEADER_SIZE, faceCount * 4, buffer.byteLength, 'font collection offsets');
+  let firstFont;
+  let parseError;
+  for (let index = 0; index < faceCount; index++) {
+    const faceOffset = view.getUint32(SFNT_HEADER_SIZE + index * 4);
+    try {
+      var _firstFont;
+      const font = parse(extractCollectionFace(buffer, faceOffset));
+      (_firstFont = firstFont) != null ? _firstFont : firstFont = font;
+      if (!postscriptName || fontName(font, 'postScriptName') === postscriptName) return font;
+    } catch (error) {
+      parseError = error;
+    }
+  }
+  if (!postscriptName && firstFont) return firstFont;
+  throw new Error(`Font collection does not contain '${postscriptName}'`, {
+    cause: parseError
+  });
+}
+function parseFont(buffer, postscriptName) {
+  const view = new DataView(buffer);
+  return tag(view, 0) === COLLECTION_SIGNATURE ? parseCollection(buffer, postscriptName) : parse(buffer);
+}
+async function loadLocalFonts (fontData) {
+  const loaded = [];
+  for (const data of Array.from(fontData != null ? fontData : [])) {
+    var _ref2, _data$postscriptName;
+    const name = (_ref2 = (_data$postscriptName = data == null ? void 0 : data.postscriptName) != null ? _data$postscriptName : data == null ? void 0 : data.fullName) != null ? _ref2 : 'unknown';
+    if (!data || typeof data.blob !== 'function') {
+      throw new TypeError(`Invalid local font data '${name}'`);
+    }
+    try {
+      const blob = await data.blob();
+      const font = parseFont(await blob.arrayBuffer(), data.postscriptName);
+      loaded.push(descriptor(data, font));
+    } catch (error) {
+      throw new Error(`Failed to parse local font '${name}'`, {
+        cause: error
+      });
+    }
+  }
+  return loaded;
+}
+
+const MATRIX_EPSILON = 1e-10;
+const isZero = value => Math.abs(value) < MATRIX_EPSILON;
+const isOne = value => Math.abs(value - 1) < MATRIX_EPSILON;
+function as2DMatrix(value) {
+  if (!value.startsWith('matrix3d(')) return value;
+  const values = value.slice('matrix3d('.length, -1).split(',').map(Number);
+  if (values.length !== 16 || values.some(number => !Number.isFinite(number))) throw new Error(`Invalid CSS transform: ${value}`);
+  const compatible = isZero(values[2]) && isZero(values[3]) && isZero(values[6]) && isZero(values[7]) && isZero(values[8]) && isZero(values[9]) && isOne(values[10]) && isZero(values[11]) && isZero(values[14]) && isOne(values[15]);
+  if (!compatible) {
+    throw new Error(`Unsupported 3D CSS transform: ${value}`);
+  }
+  return `matrix(${[values[0], values[1], values[4], values[5], values[12], values[13]].join(',')})`;
+}
+function parseTransform (value) {
+  if (!value || value === 'none' || value === '') return null;
+  const matrix = Transform.fromString(as2DMatrix(value));
+  const {
+    translate,
+    scale,
+    rotation
+  } = Transform.decomposeTSR(matrix);
+  return {
+    raw: value,
+    matrix,
+    translate,
+    scale,
+    rotation,
+    toSVGTransform: ({
+      x: _x = 0,
+      y: _y = 0,
+      origin: _origin = [0, 0]
+    } = {}) => {
+      const cx = _x + _origin[0];
+      const cy = _y + _origin[1];
+      return Transform.toString(Transform.compose(Transform.translate(cx, cy), matrix, Transform.translate(-cx, -cy)));
+    }
+  };
+}
+
+var lastOf = (arr => arr[arr.length - 1]);
 
 var canvas = (({
   debug,
@@ -122,21 +588,6 @@ var canvas = (({
   height,
   href: element.toDataURL('image/png')
 }));
-
-function _extends() {
-  _extends = Object.assign ? Object.assign.bind() : function (target) {
-    for (var i = 1; i < arguments.length; i++) {
-      var source = arguments[i];
-      for (var key in source) {
-        if (Object.prototype.hasOwnProperty.call(source, key)) {
-          target[key] = source[key];
-        }
-      }
-    }
-    return target;
-  };
-  return _extends.apply(this, arguments);
-}
 
 var ImageRenderer = (({
   debug,
@@ -160,7 +611,7 @@ var ImageRenderer = (({
 });
 
 const kebabToCamel = s => s.replace(/-./g, x => x[1].toUpperCase());
-function isTransparent(color) {
+function isTransparent$1(color) {
   if (!color || color === 'none' || color === 'transparent') return true;
   if (color.startsWith('rgba')) {
     const rgba = color.match(/[\d.]+/g);
@@ -177,7 +628,7 @@ function parseBorders(s) {
     const style = s.getPropertyValue(`border-${dir}-style`);
 
     // Skip invisible
-    if (isTransparent(color)) continue;
+    if (isTransparent$1(color)) continue;
     if (!width || isNaN(width)) continue;
     if (style === 'none' || style === 'hidden') continue;
     (_borders = borders) != null ? _borders : borders = {};
@@ -219,7 +670,7 @@ var DivRenderer = (({
   const borders = parseBorders(style);
 
   // Skip visually empty blocks
-  if (isTransparent(backgroundColor) && isTransparent(backgroundImage) && !borders) return;
+  if (isTransparent$1(backgroundColor) && isTransparent$1(backgroundImage) && !borders) return;
 
   // Render initial rect
   const g = $('g');
@@ -233,7 +684,7 @@ var DivRenderer = (({
   }, g);
 
   // Render background-image
-  if (!isTransparent(backgroundImage)) {
+  if (!isTransparent$1(backgroundImage)) {
     var _backgroundImage$matc;
     const url = ((_backgroundImage$matc = backgroundImage.match(/url\("?(.*?)"?\)/)) != null ? _backgroundImage$matc : [])[1];
 
@@ -272,7 +723,7 @@ var DivRenderer = (({
         colorStops,
         orientation,
         type
-      } = (_parseGradient$ = (_parseGradient = parse(backgroundImage)) == null ? void 0 : _parseGradient[0]) != null ? _parseGradient$ : {};
+      } = (_parseGradient$ = (_parseGradient = parse$1(backgroundImage)) == null ? void 0 : _parseGradient[0]) != null ? _parseGradient$ : {};
 
       // TODO handle repeating gradients type, SEE https://github.com/rafaelcaricio/gradient-parser?tab=readme-ov-file#ast
       const gradient = $(kebabToCamel(type), {
@@ -410,6 +861,137 @@ var DivRenderer = (({
   return g;
 });
 
+function isTransparent(color) {
+  var _color$match;
+  if (!color || color === 'none' || color === 'transparent') return true;
+  if (color.startsWith('rgba')) return ((_color$match = color.match(/[\d.]+/g)) == null ? void 0 : _color$match[3]) === '0';
+  return false;
+}
+function readBorder(style, side) {
+  const color = style.getPropertyValue(`border-${side}-color`);
+  const width = parseFloat(style.getPropertyValue(`border-${side}-width`));
+  const lineStyle = style.getPropertyValue(`border-${side}-style`);
+  if (!width || isNaN(width)) return;
+  if (isTransparent(color)) return;
+  if (lineStyle === 'none' || lineStyle === 'hidden') return;
+  return {
+    color,
+    width,
+    style: lineStyle
+  };
+}
+function shade(color, amount) {
+  const values = color.match(/[\d.]+/g);
+  if (!values || values.length < 3) return color;
+  const channels = values.slice(0, 3).map(value => {
+    const channel = parseFloat(value);
+    const target = amount < 0 ? 0 : 255;
+    return Math.round(channel + (target - channel) * Math.abs(amount));
+  });
+  return values.length > 3 ? `rgba(${channels.join(', ')}, ${values[3]})` : `rgb(${channels.join(', ')})`;
+}
+function strokeProps({
+  style,
+  width
+}) {
+  switch (style) {
+    case 'dotted':
+      return {
+        'stroke-dasharray': `0 ${width * 2}`,
+        'stroke-linecap': 'round'
+      };
+    case 'dashed':
+      return {
+        'stroke-dasharray': `${width * 3} ${width * 2}`
+      };
+    default:
+      return {};
+  }
+}
+function renderBorder(g, side, border, {
+  x,
+  y,
+  width,
+  height
+}) {
+  const horizontal = side === 'top' || side === 'bottom';
+  const startSide = side === 'top' || side === 'left';
+  const direction = startSide ? 1 : -1;
+  const edge = horizontal ? side === 'top' ? y : y + height : side === 'left' ? x : x + width;
+  const dark = shade(border.color, -0.25);
+  const light = shade(border.color, 0.25);
+  const addLine = (position, strokeWidth, stroke = border.color) => $('line', _extends({
+    x1: horizontal ? x : position,
+    x2: horizontal ? x + width : position,
+    y1: horizontal ? position : y,
+    y2: horizontal ? position : y + height,
+    stroke,
+    'stroke-width': strokeWidth
+  }, strokeProps({
+    style: border.style,
+    width: strokeWidth
+  })), g);
+  if (border.style === 'double' && border.width >= 3) {
+    const strokeWidth = border.width / 3;
+    addLine(edge + direction * strokeWidth / 2, strokeWidth);
+    addLine(edge + direction * (border.width - strokeWidth / 2), strokeWidth);
+    return;
+  }
+  if (border.style === 'groove' || border.style === 'ridge') {
+    const strokeWidth = border.width / 2;
+    const groove = border.style === 'groove';
+    const outer = groove === startSide ? dark : light;
+    const inner = groove === startSide ? light : dark;
+    addLine(edge + direction * strokeWidth / 2, strokeWidth, outer);
+    addLine(edge + direction * (border.width - strokeWidth / 2), strokeWidth, inner);
+    return;
+  }
+  const color = border.style === 'inset' ? startSide ? dark : light : border.style === 'outset' ? startSide ? light : dark : border.color;
+  addLine(edge + direction * border.width / 2, border.width, color);
+}
+var hr = (options => {
+  const renderDiv = DivRenderer(options);
+  return async (element, props) => {
+    const {
+      x,
+      y,
+      width,
+      height,
+      style
+    } = props;
+    if (!width || !height) return;
+    const backgroundImage = style.getPropertyValue('background-image');
+    const boxShadow = style.getPropertyValue('box-shadow');
+    const borderRadius = parseFloat(style.getPropertyValue('border-radius'));
+
+    // Preserve the generic renderer's richer box effects when an <hr> uses them.
+    if (backgroundImage && backgroundImage !== 'none' || boxShadow && boxShadow !== 'none' || borderRadius > 0) return renderDiv(element, props);
+    const backgroundColor = style.getPropertyValue('background-color');
+    const borders = Object.fromEntries(['top', 'right', 'bottom', 'left'].map(side => [side, readBorder(style, side)]).filter(([, border]) => border));
+    const g = $('g', {
+      class: 'hr'
+    });
+    if (!isTransparent(backgroundColor)) {
+      $('rect', {
+        x,
+        y,
+        width,
+        height,
+        fill: backgroundColor
+      }, g);
+    }
+    for (const [side, border] of Object.entries(borders)) {
+      renderBorder(g, side, border, {
+        x,
+        y,
+        width,
+        height
+      });
+    }
+    return g.children.length ? g : undefined;
+  };
+});
+
 const SpanRenderer = ({
   debug,
   fonts
@@ -517,15 +1099,6 @@ var svg = (({
   })();
 });
 
-// TODO text-decoration
-const matchFont = s => ({
-  family,
-  style: _style = 'normal',
-  weight: _weight = '400'
-} = {}) => {
-  var _s$getPropertyValue, _s$getPropertyValue2, _s$getPropertyValue3;
-  return family === ((_s$getPropertyValue = s.getPropertyValue('font-family')) != null ? _s$getPropertyValue : '').replace(/['"]/g, '') && _style === ((_s$getPropertyValue2 = s.getPropertyValue('font-style')) != null ? _s$getPropertyValue2 : 'normal') && _weight === ((_s$getPropertyValue3 = s.getPropertyValue('font-weight')) != null ? _s$getPropertyValue3 : '400');
-};
 var text = (({
   debug,
   fonts
@@ -544,23 +1117,16 @@ var text = (({
   });
 
   // Find font
-  const font = fonts.find(matchFont(style));
+  const font = findFont(fonts, style);
   if (!font) throw new Error(`Cannot find font '${style.getPropertyValue('font-family')} ${style.getPropertyValue('font-style')} ${style.getPropertyValue('font-weight')}'`);
-
-  // Extract font metrics
-  const {
-    unitsPerEm
-  } = font.opentype;
-  const ascender = font.opentype.tables.hhea.ascender;
-  const descender = font.opentype.tables.hhea.descender;
 
   // Extract CSS props
   const letterSpacing = style.getPropertyValue('letter-spacing');
   const fontSize = parseFloat(style.getPropertyValue('font-size'));
 
   // Compute metrics
-  const lineBox = (ascender - descender) / unitsPerEm;
-  const leading = fontSize * lineBox - Math.abs(descender / unitsPerEm) * fontSize;
+  const baseline = getFontBaseline(font.opentype, fontSize, y);
+  const leading = baseline - y;
 
   // Render various metrics for debug
   line('start', 0, {
@@ -582,7 +1148,7 @@ var text = (({
       if (!c.match(/\s/)) {
         // Do not render spaces
         $('path', {
-          d: font.opentype.getPath(c, x, y + leading, fontSize).toPathData(3),
+          d: font.opentype.getPath(c, x, baseline, fontSize).toPathData(3),
           fill: style.getPropertyValue('color')
         }, g);
       }
@@ -591,7 +1157,7 @@ var text = (({
   } else {
     // Render string
     $('path', {
-      d: font.opentype.getPath(string, x, y + leading, fontSize, {
+      d: font.opentype.getPath(string, x, baseline, fontSize, {
         features: {
           // TODO extract from CSS props
           liga: true,
@@ -625,6 +1191,7 @@ var RENDERERS = {
   text: text,
   svg: svg,
   DIV: DivRenderer,
+  HR: hr,
   MARK: SpanRenderer,
   SPAN: SpanRenderer,
   CANVAS: canvas,
@@ -632,6 +1199,36 @@ var RENDERERS = {
   SVG: svg
 };
 
+function renderTextDecorationLayer({
+  element,
+  style,
+  font,
+  viewBox,
+  decoration,
+  lines
+}) {
+  const selectedLines = decoration.lines.filter(line => lines.includes(line));
+  if (!selectedLines.length) return;
+  const fontSize = parseFloat(style.getPropertyValue('font-size'));
+  const g = $('g', {
+    class: 'text-decoration-layer'
+  });
+  for (const rect of getTextDecorationRects(element, style, font, fontSize)) {
+    const rendered = renderTextDecoration({
+      x: rect.x - viewBox.x,
+      width: rect.width,
+      baseline: getFontBaseline(font, fontSize, rect.y - viewBox.y),
+      fontSize,
+      font,
+      color: style.getPropertyValue('color'),
+      decorations: [_extends({}, decoration, {
+        lines: selectedLines
+      })]
+    });
+    if (rendered) g.appendChild(rendered);
+  }
+  return g.children.length ? g : undefined;
+}
 function index ({
   debug = false,
   ignore = '',
@@ -639,13 +1236,16 @@ function index ({
 } = {}) {
   const cache = new Map();
   const detransformed = new Map();
+  const fontFaces = [...fonts];
+  const declaredFontCount = fontFaces.length;
+  let fontGeneration = 0;
 
   // Init curried renderers
   const renderers = {};
   for (const k in RENDERERS) {
     renderers[k] = RENDERERS[k]({
       debug,
-      fonts,
+      fonts: fontFaces,
       cache
     });
   }
@@ -662,9 +1262,44 @@ function index ({
       return cache;
     },
     cleanup,
+    // Parse FontData objects returned by the Local Font Access API
+    addLocalFonts: async function (fontData) {
+      const generation = fontGeneration;
+      const identities = new Set(fontFaces.map(font => {
+        var _font$postscriptName, _font$style, _font$weight;
+        return (_font$postscriptName = font.postscriptName) != null ? _font$postscriptName : `${font.family}\0${(_font$style = font.style) != null ? _font$style : 'normal'}\0${(_font$weight = font.weight) != null ? _font$weight : '400'}`;
+      }));
+      const pendingIdentities = new Set();
+      const candidates = [];
+      for (const data of Array.from(fontData != null ? fontData : [])) {
+        const identity = data == null ? void 0 : data.postscriptName;
+        if (identity && (identities.has(identity) || pendingIdentities.has(identity))) continue;
+        if (identity) pendingIdentities.add(identity);
+        candidates.push(data);
+      }
+      const loaded = await loadLocalFonts(candidates);
+      if (generation !== fontGeneration) {
+        for (const font of loaded) delete font.opentype;
+        return [];
+      }
+      const liveIdentities = new Set(fontFaces.map(font => {
+        var _font$postscriptName2, _font$style2, _font$weight2;
+        return (_font$postscriptName2 = font.postscriptName) != null ? _font$postscriptName2 : `${font.family}\0${(_font$style2 = font.style) != null ? _font$style2 : 'normal'}\0${(_font$weight2 = font.weight) != null ? _font$weight2 : '400'}`;
+      }));
+      const added = [];
+      for (const font of loaded) {
+        var _font$postscriptName3;
+        const identity = (_font$postscriptName3 = font.postscriptName) != null ? _font$postscriptName3 : `${font.family}\0${font.style}\0${font.weight}`;
+        if (liveIdentities.has(identity)) continue;
+        liveIdentities.add(identity);
+        added.push(font);
+      }
+      fontFaces.push(...added);
+      return added;
+    },
     // Preload all fonts before resolving
     preload: async function () {
-      for (const font of fonts) {
+      for (const font of fontFaces) {
         if (font.opentype) continue;
         font.opentype = await new Promise(resolve => {
           load(font.url, (error, font) => {
@@ -676,9 +1311,11 @@ function index ({
     },
     // Clear cache and delete all resources
     destroy: function () {
+      fontGeneration++;
       cache.clear();
       cleanup();
-      for (const font of fonts) delete font.opentype;
+      for (const font of fontFaces) delete font.opentype;
+      fontFaces.length = declaredFontCount;
     },
     // Render the HTML container as a shadow SVG
     render: async function (root, options = {}, transform) {
@@ -713,10 +1350,11 @@ function index ({
           }
         };
       })();
+      const foregroundDecorations = [];
 
       // Render every children
       await walk(root, async (element, depth, index) => {
-        var _renderers$element$ta;
+        var _renderers$element$ta, _getTextFragments;
         if (ignore && element !== root && element.matches(ignore)) return;
         Context.apply(depth);
 
@@ -727,13 +1365,16 @@ function index ({
         const mixBlendMode = style.getPropertyValue('mix-blend-mode');
         const clipPath = style.getPropertyValue('clip-path');
         const overflow = style.getPropertyValue('overflow');
+        const decoration = getTextDecoration(style);
 
         // Temporarily remove transformation to simplify coordinates calc
         if (matrix) {
           // WARNING this will cause issues with concurent renderings:
           // <renderer>#cleanup is called before to ensure purity
           detransformed.set(element, element.style.transform);
-          element.style.transform = 'none';
+          // Keep a non-none identity transform so positioned descendants retain
+          // the transformed element as their containing block.
+          element.style.transform = 'matrix(1, 0, 0, 1, 0, 0)';
         }
         const {
           x,
@@ -743,7 +1384,8 @@ function index ({
         } = element.getBoundingClientRect();
 
         // Create a new context
-        if (+opacity !== 1 || matrix || mixBlendMode !== 'normal' || overflow === 'hidden' || clipPath !== 'none') Context.push();
+        if (+opacity !== 1 || matrix || mixBlendMode !== 'normal' || overflow === 'hidden' || clipPath !== 'none' || decoration) Context.push();
+        const elementContext = Context.current;
 
         // Handle opacity
         if (+opacity !== 1) {
@@ -795,17 +1437,50 @@ function index ({
           defs
         }, options);
         if (transform) rendered = await transform(element, rendered);
-        if (rendered) Context.current.appendChild(rendered);
+        if (rendered) elementContext.appendChild(rendered);
+        if (decoration) {
+          var _findFont;
+          const font = (_findFont = findFont(fontFaces, style)) == null ? void 0 : _findFont.opentype;
+          if (font) {
+            let below = renderTextDecorationLayer({
+              element,
+              style,
+              font,
+              viewBox,
+              decoration,
+              lines: ['underline', 'overline']
+            });
+            let above = renderTextDecorationLayer({
+              element,
+              style,
+              font,
+              viewBox,
+              decoration,
+              lines: ['line-through']
+            });
+            if (transform) {
+              if (below) below = await transform(element, below);
+              if (above) above = await transform(element, above);
+            }
+            if (below) elementContext.appendChild(below);
+            if (above) {
+              foregroundDecorations.push({
+                context: elementContext,
+                rendered: above
+              });
+            }
+          }
+        }
 
         // Render text nodes inside the element
         const g = $('g', {
           class: 'text'
         });
+        const textFragments = (_getTextFragments = getTextFragments(element)) != null ? _getTextFragments : [];
         for (const {
           rect,
           fragment
-        } of (_getTextFragments = getTextFragments(element)) != null ? _getTextFragments : []) {
-          var _getTextFragments;
+        } of textFragments) {
           try {
             let text = await renderers.text(fragment.textContent.trimEnd(), {
               x: rect.x - viewBox.x,
@@ -824,7 +1499,7 @@ function index ({
             console.warn(error);
           }
         }
-        if (g.children.length) Context.current.appendChild(g);
+        if (g.children.length) elementContext.appendChild(g);
       }, {
         sort: (a, b) => {
           var _a$zIndex, _b$zIndex;
@@ -833,6 +1508,12 @@ function index ({
           return a.zIndex - b.zIndex;
         }
       });
+      for (const {
+        context,
+        rendered
+      } of foregroundDecorations) {
+        context.appendChild(rendered);
+      }
       cleanup();
       return svg;
     }

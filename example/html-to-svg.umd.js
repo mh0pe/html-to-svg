@@ -14479,21 +14479,21 @@
   	return BUFFER.substring(IDX, IDX++ + tmp);
   }
 
-  function _settle$3(pact, state, value) {
+  function _settle$4(pact, state, value) {
     if (!pact.s) {
-      if (value instanceof _Pact$3) {
+      if (value instanceof _Pact$4) {
         if (value.s) {
           if (state & 1) {
             state = value.s;
           }
           value = value.v;
         } else {
-          value.o = _settle$3.bind(null, pact, state);
+          value.o = _settle$4.bind(null, pact, state);
           return;
         }
       }
       if (value && value.then) {
-        value.then(_settle$3.bind(null, pact, state), _settle$3.bind(null, pact, 2));
+        value.then(_settle$4.bind(null, pact, state), _settle$4.bind(null, pact, 2));
         return;
       }
       pact.s = state;
@@ -14519,7 +14519,7 @@
     try {
       return Promise.resolve(callback(element, depth, index)).then(function () {
         var children = Array.from(element.children).sort(sort);
-        var _temp = _forTo$3(children, function (index) {
+        var _temp = _forTo$4(children, function (index) {
           return Promise.resolve(walk(children[index], callback, {
             sort: sort
           }, depth + 1, index)).then(function () {});
@@ -14530,7 +14530,7 @@
       return Promise.reject(e);
     }
   };
-  const _Pact$3 = /*#__PURE__*/function () {
+  const _Pact$4 = /*#__PURE__*/function () {
     function _Pact() {}
     _Pact.prototype.then = function (onFulfilled, onRejected) {
       const result = new _Pact();
@@ -14539,9 +14539,9 @@
         const callback = state & 1 ? onFulfilled : onRejected;
         if (callback) {
           try {
-            _settle$3(result, 1, callback(this.v));
+            _settle$4(result, 1, callback(this.v));
           } catch (e) {
-            _settle$3(result, 2, e);
+            _settle$4(result, 2, e);
           }
           return result;
         } else {
@@ -14552,24 +14552,24 @@
         try {
           const value = _this.v;
           if (_this.s & 1) {
-            _settle$3(result, 1, onFulfilled ? onFulfilled(value) : value);
+            _settle$4(result, 1, onFulfilled ? onFulfilled(value) : value);
           } else if (onRejected) {
-            _settle$3(result, 1, onRejected(value));
+            _settle$4(result, 1, onRejected(value));
           } else {
-            _settle$3(result, 2, value);
+            _settle$4(result, 2, value);
           }
         } catch (e) {
-          _settle$3(result, 2, e);
+          _settle$4(result, 2, e);
         }
       };
       return result;
     };
     return _Pact;
   }();
-  function _isSettledPact$3(thenable) {
-    return thenable instanceof _Pact$3 && thenable.s & 1;
+  function _isSettledPact$4(thenable) {
+    return thenable instanceof _Pact$4 && thenable.s & 1;
   }
-  function _forTo$3(array, body, check) {
+  function _forTo$4(array, body, check) {
     var i = -1,
       pact,
       reject;
@@ -14578,21 +14578,21 @@
         while (++i < array.length && (!check || !check())) {
           result = body(i);
           if (result && result.then) {
-            if (_isSettledPact$3(result)) {
+            if (_isSettledPact$4(result)) {
               result = result.v;
             } else {
-              result.then(_cycle, reject || (reject = _settle$3.bind(null, pact = new _Pact$3(), 2)));
+              result.then(_cycle, reject || (reject = _settle$4.bind(null, pact = new _Pact$4(), 2)));
               return;
             }
           }
         }
         if (pact) {
-          _settle$3(pact, 1, result);
+          _settle$4(pact, 1, result);
         } else {
           pact = result;
         }
       } catch (e) {
-        _settle$3(pact || (pact = new _Pact$3()), 2, e);
+        _settle$4(pact || (pact = new _Pact$4()), 2, e);
       }
     }
     _cycle();
@@ -14988,6 +14988,339 @@
   };
   var findFont = (function (fonts, style) {
     return fonts.find(matchFont(style));
+  });
+
+  function _catch$1(body, recover) {
+    try {
+      var result = body();
+    } catch (e) {
+      return recover(e);
+    }
+    if (result && result.then) {
+      return result.then(void 0, recover);
+    }
+    return result;
+  }
+  var COLLECTION_SIGNATURE = 'ttcf';
+  var _iteratorSymbol$3 = typeof Symbol !== "undefined" ? Symbol.iterator || (Symbol.iterator = Symbol("Symbol.iterator")) : "@@iterator";
+  function _settle$3(pact, state, value) {
+    if (!pact.s) {
+      if (value instanceof _Pact$3) {
+        if (value.s) {
+          if (state & 1) {
+            state = value.s;
+          }
+          value = value.v;
+        } else {
+          value.o = _settle$3.bind(null, pact, state);
+          return;
+        }
+      }
+      if (value && value.then) {
+        value.then(_settle$3.bind(null, pact, state), _settle$3.bind(null, pact, 2));
+        return;
+      }
+      pact.s = state;
+      pact.v = value;
+      var observer = pact.o;
+      if (observer) {
+        observer(pact);
+      }
+    }
+  }
+  var _Pact$3 = /*#__PURE__*/function () {
+    function _Pact() {}
+    _Pact.prototype.then = function (onFulfilled, onRejected) {
+      var result = new _Pact();
+      var state = this.s;
+      if (state) {
+        var callback = state & 1 ? onFulfilled : onRejected;
+        if (callback) {
+          try {
+            _settle$3(result, 1, callback(this.v));
+          } catch (e) {
+            _settle$3(result, 2, e);
+          }
+          return result;
+        } else {
+          return this;
+        }
+      }
+      this.o = function (_this) {
+        try {
+          var value = _this.v;
+          if (_this.s & 1) {
+            _settle$3(result, 1, onFulfilled ? onFulfilled(value) : value);
+          } else if (onRejected) {
+            _settle$3(result, 1, onRejected(value));
+          } else {
+            _settle$3(result, 2, value);
+          }
+        } catch (e) {
+          _settle$3(result, 2, e);
+        }
+      };
+      return result;
+    };
+    return _Pact;
+  }();
+  function _isSettledPact$3(thenable) {
+    return thenable instanceof _Pact$3 && thenable.s & 1;
+  }
+  function _forTo$3(array, body, check) {
+    var i = -1,
+      pact,
+      reject;
+    function _cycle(result) {
+      try {
+        while (++i < array.length && (!check || !check())) {
+          result = body(i);
+          if (result && result.then) {
+            if (_isSettledPact$3(result)) {
+              result = result.v;
+            } else {
+              result.then(_cycle, reject || (reject = _settle$3.bind(null, pact = new _Pact$3(), 2)));
+              return;
+            }
+          }
+        }
+        if (pact) {
+          _settle$3(pact, 1, result);
+        } else {
+          pact = result;
+        }
+      } catch (e) {
+        _settle$3(pact || (pact = new _Pact$3()), 2, e);
+      }
+    }
+    _cycle();
+    return pact;
+  }
+  var COLLECTION_FACE_LIMIT = 4096;
+  function _forOf$3(target, body, check) {
+    if (typeof target[_iteratorSymbol$3] === "function") {
+      var _cycle = function _cycle(result) {
+        try {
+          while (!(step = iterator.next()).done && (!check || !check())) {
+            result = body(step.value);
+            if (result && result.then) {
+              if (_isSettledPact$3(result)) {
+                result = result.v;
+              } else {
+                result.then(_cycle, reject || (reject = _settle$3.bind(null, pact = new _Pact$3(), 2)));
+                return;
+              }
+            }
+          }
+          if (pact) {
+            _settle$3(pact, 1, result);
+          } else {
+            pact = result;
+          }
+        } catch (e) {
+          _settle$3(pact || (pact = new _Pact$3()), 2, e);
+        }
+      };
+      var iterator = target[_iteratorSymbol$3](),
+        step,
+        pact,
+        reject;
+      _cycle();
+      if (iterator["return"]) {
+        var _fixup = function _fixup(value) {
+          try {
+            if (!step.done) {
+              iterator["return"]();
+            }
+          } catch (e) {}
+          return value;
+        };
+        if (pact && pact.then) {
+          return pact.then(_fixup, function (e) {
+            throw _fixup(e);
+          });
+        }
+        _fixup();
+      }
+      return pact;
+    }
+    // No support for Symbol.iterator
+    if (!("length" in target)) {
+      throw new TypeError("Object is not iterable");
+    }
+    // Handle live collections properly
+    var values = [];
+    for (var i = 0; i < target.length; i++) {
+      values.push(target[i]);
+    }
+    return _forTo$3(values, function (i) {
+      return body(values[i]);
+    }, check);
+  }
+  var FONT_SIZE_LIMIT = 128 * 1024 * 1024;
+  var SFNT_HEADER_SIZE = 12;
+  var TABLE_COUNT_LIMIT = 256;
+  var TABLE_RECORD_SIZE = 16;
+  var align4 = function align4(value) {
+    return Math.ceil(value / 4) * 4;
+  };
+  function assertRange(start, length, total, description) {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(length) || start < 0 || length < 0 || start + length > total) throw new Error("Invalid " + description);
+  }
+  function tag(view, offset) {
+    assertRange(offset, 4, view.byteLength, 'font signature');
+    return String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3));
+  }
+  function fontName(font, name) {
+    var _font$names, _values$en;
+    var values = (_font$names = font.names) == null ? void 0 : _font$names[name];
+    if (!values) return;
+    return (_values$en = values.en) != null ? _values$en : Object.values(values)[0];
+  }
+  function fontStyle(fontData, font) {
+    var _fontData$style$toLow, _fontData$style, _font$tables$os2$fsSe, _font$tables$os, _font$tables$head$mac, _font$tables$head;
+    var name = (_fontData$style$toLow = (_fontData$style = fontData.style) == null ? void 0 : _fontData$style.toLowerCase()) != null ? _fontData$style$toLow : '';
+    if (name.includes('italic')) return 'italic';
+    if (name.includes('oblique')) return 'oblique';
+    var fsSelection = (_font$tables$os2$fsSe = (_font$tables$os = font.tables.os2) == null ? void 0 : _font$tables$os.fsSelection) != null ? _font$tables$os2$fsSe : 0;
+    var macStyle = (_font$tables$head$mac = (_font$tables$head = font.tables.head) == null ? void 0 : _font$tables$head.macStyle) != null ? _font$tables$head$mac : 0;
+    if (fsSelection & 512) return 'oblique';
+    return fsSelection & 1 || macStyle & 2 ? 'italic' : 'normal';
+  }
+  function fontWeight(fontData, font) {
+    var _font$tables$os2, _fontData$style2, _font$tables$head2;
+    var tableWeight = (_font$tables$os2 = font.tables.os2) == null ? void 0 : _font$tables$os2.usWeightClass;
+    if (tableWeight) return String(tableWeight);
+    var name = ((_fontData$style2 = fontData.style) != null ? _fontData$style2 : '').toLowerCase().replace(/[\s_-]/g, '');
+    var namedWeights = [['extralight', '200'], ['ultralight', '200'], ['semibold', '600'], ['demibold', '600'], ['extrabold', '800'], ['ultrabold', '800'], ['thin', '100'], ['light', '300'], ['medium', '500'], ['black', '900'], ['heavy', '900'], ['bold', '700']];
+    var named = namedWeights.find(function (_ref) {
+      var weight = _ref[0];
+      return name.includes(weight);
+    });
+    if (named) return named[1];
+    return ((_font$tables$head2 = font.tables.head) == null ? void 0 : _font$tables$head2.macStyle) & 1 ? '700' : '400';
+  }
+  function descriptor(fontData, font) {
+    var _ref2, _fontData$family, _fontData$fullName, _fontData$postscriptN;
+    return {
+      family: (_ref2 = (_fontData$family = fontData.family) != null ? _fontData$family : fontName(font, 'preferredFamily')) != null ? _ref2 : fontName(font, 'fontFamily'),
+      fullName: (_fontData$fullName = fontData.fullName) != null ? _fontData$fullName : fontName(font, 'fullName'),
+      postscriptName: (_fontData$postscriptN = fontData.postscriptName) != null ? _fontData$postscriptN : fontName(font, 'postScriptName'),
+      style: fontStyle(fontData, font),
+      weight: fontWeight(fontData, font),
+      local: true,
+      opentype: font
+    };
+  }
+  function extractCollectionFace(buffer, faceOffset) {
+    var view = new DataView(buffer);
+    assertRange(faceOffset, SFNT_HEADER_SIZE, buffer.byteLength, 'font collection face');
+    var tableCount = view.getUint16(faceOffset + 4);
+    if (!tableCount || tableCount > TABLE_COUNT_LIMIT) {
+      throw new Error('Invalid font table count');
+    }
+    var directoryLength = SFNT_HEADER_SIZE + tableCount * TABLE_RECORD_SIZE;
+    assertRange(faceOffset, directoryLength, buffer.byteLength, 'font table directory');
+    var tables = [];
+    var outputLength = align4(directoryLength);
+    for (var index = 0; index < tableCount; index++) {
+      var recordOffset = faceOffset + SFNT_HEADER_SIZE + index * TABLE_RECORD_SIZE;
+      var tableOffset = view.getUint32(recordOffset + 8);
+      var tableLength = view.getUint32(recordOffset + 12);
+      assertRange(tableOffset, tableLength, buffer.byteLength, 'font table');
+      outputLength += align4(tableLength);
+      if (outputLength > FONT_SIZE_LIMIT) {
+        throw new Error('Font collection face is too large');
+      }
+      tables.push({
+        recordOffset: recordOffset,
+        tableOffset: tableOffset,
+        tableLength: tableLength
+      });
+    }
+
+    // OpenType.js does not read collections. Rebuild this face as a temporary
+    // standalone SFNT, retaining table bytes and rewriting their file offsets.
+    var output = new ArrayBuffer(outputLength);
+    var outputBytes = new Uint8Array(output);
+    var outputView = new DataView(output);
+    outputBytes.set(new Uint8Array(buffer, faceOffset, SFNT_HEADER_SIZE), 0);
+    var outputTableOffset = align4(directoryLength);
+    for (var _index = 0; _index < tables.length; _index++) {
+      var _tables$_index = tables[_index],
+        _recordOffset = _tables$_index.recordOffset,
+        _tableOffset = _tables$_index.tableOffset,
+        _tableLength = _tables$_index.tableLength;
+      var outputRecordOffset = SFNT_HEADER_SIZE + _index * TABLE_RECORD_SIZE;
+      outputBytes.set(new Uint8Array(buffer, _recordOffset, 8), outputRecordOffset);
+      outputView.setUint32(outputRecordOffset + 8, outputTableOffset);
+      outputView.setUint32(outputRecordOffset + 12, _tableLength);
+      outputBytes.set(new Uint8Array(buffer, _tableOffset, _tableLength), outputTableOffset);
+      outputTableOffset += align4(_tableLength);
+    }
+    return output;
+  }
+  function parseCollection(buffer, postscriptName) {
+    var view = new DataView(buffer);
+    assertRange(0, SFNT_HEADER_SIZE, buffer.byteLength, 'font collection header');
+    var faceCount = view.getUint32(8);
+    if (!faceCount || faceCount > COLLECTION_FACE_LIMIT) {
+      throw new Error('Invalid font collection face count');
+    }
+    assertRange(SFNT_HEADER_SIZE, faceCount * 4, buffer.byteLength, 'font collection offsets');
+    var firstFont;
+    var parseError;
+    for (var index = 0; index < faceCount; index++) {
+      var faceOffset = view.getUint32(SFNT_HEADER_SIZE + index * 4);
+      try {
+        var _firstFont;
+        var font = parseBuffer(extractCollectionFace(buffer, faceOffset));
+        (_firstFont = firstFont) != null ? _firstFont : firstFont = font;
+        if (!postscriptName || fontName(font, 'postScriptName') === postscriptName) return font;
+      } catch (error) {
+        parseError = error;
+      }
+    }
+    if (!postscriptName && firstFont) return firstFont;
+    throw new Error("Font collection does not contain '" + postscriptName + "'", {
+      cause: parseError
+    });
+  }
+  function parseFont(buffer, postscriptName) {
+    var view = new DataView(buffer);
+    return tag(view, 0) === COLLECTION_SIGNATURE ? parseCollection(buffer, postscriptName) : parseBuffer(buffer);
+  }
+  var loadLocalFonts = (function (fontData) {
+    try {
+      var _exit;
+      var loaded = [];
+      var _temp = _forOf$3(Array.from(fontData != null ? fontData : []), function (data) {
+        var _ref3, _data$postscriptName;
+        var name = (_ref3 = (_data$postscriptName = data == null ? void 0 : data.postscriptName) != null ? _data$postscriptName : data == null ? void 0 : data.fullName) != null ? _ref3 : 'unknown';
+        if (!data || typeof data.blob !== 'function') {
+          throw new TypeError("Invalid local font data '" + name + "'");
+        }
+        return _catch$1(function () {
+          return Promise.resolve(data.blob()).then(function (blob) {
+            return Promise.resolve(blob.arrayBuffer()).then(function (_blob$arrayBuffer) {
+              var font = parseFont(_blob$arrayBuffer, data.postscriptName);
+              loaded.push(descriptor(data, font));
+            });
+          });
+        }, function (error) {
+          throw new Error("Failed to parse local font '" + name + "'", {
+            cause: error
+          });
+        });
+      }, function () {
+        return _exit;
+      });
+      return Promise.resolve(_temp && _temp.then ? _temp.then(function (_result2) {
+        return _exit ? _result2 : loaded;
+      }) : _exit ? _temp : loaded);
+    } catch (e) {
+      return Promise.reject(e);
+    }
   });
 
   /**
@@ -17175,13 +17508,16 @@
       fonts = _ref2$fonts === void 0 ? [] : _ref2$fonts;
     var cache = new Map();
     var detransformed = new Map();
+    var fontFaces = [].concat(fonts);
+    var declaredFontCount = fontFaces.length;
+    var fontGeneration = 0;
 
     // Init curried renderers
     var renderers = {};
     for (var k in RENDERERS) {
       renderers[k] = RENDERERS[k]({
         debug: debug,
-        fonts: fonts,
+        fonts: fontFaces,
         cache: cache
       });
     }
@@ -17201,10 +17537,55 @@
         return cache;
       },
       cleanup: cleanup,
+      // Parse FontData objects returned by the Local Font Access API
+      addLocalFonts: function addLocalFonts(fontData) {
+        try {
+          var generation = fontGeneration;
+          var identities = new Set(fontFaces.map(function (font) {
+            var _font$postscriptName, _font$style, _font$weight;
+            return (_font$postscriptName = font.postscriptName) != null ? _font$postscriptName : font.family + "\0" + ((_font$style = font.style) != null ? _font$style : 'normal') + "\0" + ((_font$weight = font.weight) != null ? _font$weight : '400');
+          }));
+          var pendingIdentities = new Set();
+          var candidates = [];
+          for (var _i = 0, _Array$from = Array.from(fontData != null ? fontData : []); _i < _Array$from.length; _i++) {
+            var data = _Array$from[_i];
+            var identity = data == null ? void 0 : data.postscriptName;
+            if (identity && (identities.has(identity) || pendingIdentities.has(identity))) continue;
+            if (identity) pendingIdentities.add(identity);
+            candidates.push(data);
+          }
+          return Promise.resolve(loadLocalFonts(candidates)).then(function (loaded) {
+            if (generation !== fontGeneration) {
+              for (var _iterator3 = _createForOfIteratorHelperLoose(loaded), _step3; !(_step3 = _iterator3()).done;) {
+                var font = _step3.value;
+                delete font.opentype;
+              }
+              return [];
+            }
+            var liveIdentities = new Set(fontFaces.map(function (font) {
+              var _font$postscriptName2, _font$style2, _font$weight2;
+              return (_font$postscriptName2 = font.postscriptName) != null ? _font$postscriptName2 : font.family + "\0" + ((_font$style2 = font.style) != null ? _font$style2 : 'normal') + "\0" + ((_font$weight2 = font.weight) != null ? _font$weight2 : '400');
+            }));
+            var added = [];
+            for (var _iterator4 = _createForOfIteratorHelperLoose(loaded), _step4; !(_step4 = _iterator4()).done;) {
+              var _font$postscriptName3;
+              var _font = _step4.value;
+              var _identity = (_font$postscriptName3 = _font.postscriptName) != null ? _font$postscriptName3 : _font.family + "\0" + _font.style + "\0" + _font.weight;
+              if (liveIdentities.has(_identity)) continue;
+              liveIdentities.add(_identity);
+              added.push(_font);
+            }
+            fontFaces.push.apply(fontFaces, added);
+            return added;
+          });
+        } catch (e) {
+          return Promise.reject(e);
+        }
+      },
       // Preload all fonts before resolving
       preload: function preload() {
         try {
-          var _temp2 = _forOf(fonts, function (font) {
+          var _temp2 = _forOf(fontFaces, function (font) {
             if (font.opentype) return;
             return Promise.resolve(new Promise(function (resolve) {
               load(font.url, function (error, font) {
@@ -17222,12 +17603,14 @@
       },
       // Clear cache and delete all resources
       destroy: function destroy() {
+        fontGeneration++;
         cache.clear();
         cleanup();
-        for (var _iterator3 = _createForOfIteratorHelperLoose(fonts), _step3; !(_step3 = _iterator3()).done;) {
-          var font = _step3.value;
+        for (var _iterator5 = _createForOfIteratorHelperLoose(fontFaces), _step5; !(_step5 = _iterator5()).done;) {
+          var font = _step5.value;
           delete font.opentype;
         }
+        fontFaces.length = declaredFontCount;
       },
       // Render the HTML container as a shadow SVG
       render: function render(root, options, transform) {
@@ -17266,7 +17649,7 @@
               apply: function apply(depth) {
                 var deltaDepth = depth - (stack.length - 1);
                 for (var i = 0; i < -deltaDepth; i++) pop();
-                for (var _i = 0; _i < deltaDepth; _i++) push();
+                for (var _i2 = 0; _i2 < deltaDepth; _i2++) push();
               }
             };
           }();
@@ -17405,7 +17788,7 @@
                   var _temp14 = function () {
                     if (decoration) {
                       var _findFont;
-                      var font = (_findFont = findFont(fonts, style)) == null ? void 0 : _findFont.opentype;
+                      var font = (_findFont = findFont(fontFaces, style)) == null ? void 0 : _findFont.opentype;
                       var _temp8 = function () {
                         if (font) {
                           var _temp7 = function _temp7() {
@@ -17477,8 +17860,8 @@
               return a.zIndex - b.zIndex;
             }
           })).then(function () {
-            for (var _i2 = 0, _foregroundDecoration = foregroundDecorations; _i2 < _foregroundDecoration.length; _i2++) {
-              var _foregroundDecoration2 = _foregroundDecoration[_i2],
+            for (var _i3 = 0, _foregroundDecoration = foregroundDecorations; _i3 < _foregroundDecoration.length; _i3++) {
+              var _foregroundDecoration2 = _foregroundDecoration[_i3],
                 context = _foregroundDecoration2.context,
                 rendered = _foregroundDecoration2.rendered;
               context.appendChild(rendered);
