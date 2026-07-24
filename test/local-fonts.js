@@ -75,6 +75,22 @@ async function main () {
   assert.equal(concurrent[0].length + concurrent[1].length, 1)
   concurrentRenderer.destroy()
 
+  const interruptedRenderer = new HtmlToSvg()
+  let resolveBlob
+  const interruptedFont = localFont({ postscriptName: 'Interrupted' })
+  interruptedFont.blob = () => new Promise(resolve => {
+    resolveBlob = resolve
+  })
+  const interrupted = interruptedRenderer.addLocalFonts([interruptedFont])
+
+  interruptedRenderer.destroy()
+  resolveBlob(new Blob([bytes]))
+  assert.deepEqual(await interrupted, [])
+  assert.equal(
+    (await interruptedRenderer.addLocalFonts([localFont()])).length,
+    1
+  )
+
   const renderer = new HtmlToSvg()
   const added = await renderer.addLocalFonts([localFont()])
 

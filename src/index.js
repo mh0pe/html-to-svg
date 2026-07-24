@@ -56,6 +56,7 @@ export default function ({
   const detransformed = new Map()
   const fontFaces = [...fonts]
   const declaredFontCount = fontFaces.length
+  let fontGeneration = 0
 
   // Init curried renderers
   const renderers = {}
@@ -77,6 +78,7 @@ export default function ({
 
     // Parse FontData objects returned by the Local Font Access API
     addLocalFonts: async function (fontData) {
+      const generation = fontGeneration
       const identities = new Set(fontFaces.map(font =>
         font.postscriptName ??
         `${font.family}\0${font.style ?? 'normal'}\0${font.weight ?? '400'}`
@@ -96,6 +98,11 @@ export default function ({
       }
 
       const loaded = await loadLocalFonts(candidates)
+      if (generation !== fontGeneration) {
+        for (const font of loaded) delete font.opentype
+        return []
+      }
+
       const liveIdentities = new Set(fontFaces.map(font =>
         font.postscriptName ??
         `${font.family}\0${font.style ?? 'normal'}\0${font.weight ?? '400'}`
@@ -130,6 +137,7 @@ export default function ({
 
     // Clear cache and delete all resources
     destroy: function () {
+      fontGeneration++
       cache.clear()
       cleanup()
       for (const font of fontFaces) delete font.opentype
